@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devops-app
+  namespace: staging
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: devops-app
+  template:
+    metadata:
+      labels:
+        app: devops-app
+    spec:
+      containers:
+        - name: web
+          image: 008300324837.dkr.ecr.ap-south-1.amazonaws.com/project-devops-assignment:v1
+          ports:
+            - containerPort: 80
