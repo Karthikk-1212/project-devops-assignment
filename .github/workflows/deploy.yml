@@ -19,7 +19,7 @@ env:
 jobs:
   build-scan-deploy:
     name: Build, Scan and Deploy
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
 
     steps:
       - name: Checkout repository
