@@ -1,0 +1,100 @@
+name: CI/CD - Build, Scan, Push and Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+  EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+  K8S_NAMESPACE: staging
+
+jobs:
+  build-scan-deploy:
+    name: Build, Scan and Deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check application files
+        run: test -f app/Dockerfile && test -f app/index.html
+
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set image details
+        id: image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          echo "uri=$REGISTRY/$ECR_REPOSITORY" >> "$GITHUB_OUTPUT"
+          echo "tag=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            -t "${{ steps.image.outputs.uri }}:${{ steps.image.outputs.tag }}" \
+            ./app
+
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.image.outputs.uri }}:${{ steps.image.outputs.tag }}
+          format: table
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Push image to Amazon ECR
+        run: |
+          docker push "${{ steps.image.outputs.uri }}:${{ steps.image.outputs.tag }}"
+
+      - name: Configure kubectl for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name "$EKS_CLUSTER_NAME" \
+            --region "$AWS_REGION"
+
+      - name: Deploy to staging
+        env:
+          IMAGE_URI: ${{ steps.image.outputs.uri }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          CONTAINER_NAME=$(kubectl get deployment devops-app \
+            -n "$K8S_NAMESPACE" \
+            -o jsonpath='{.spec.template.spec.containers[0].name}')
+
+          test -n "$CONTAINER_NAME"
+
+          kubectl set image deployment/devops-app \
+            "$CONTAINER_NAME=$IMAGE_URI:$IMAGE_TAG" \
+            -n "$K8S_NAMESPACE"
+
+          kubectl rollout status deployment/devops-app \
+            -n "$K8S_NAMESPACE" \
+            --timeout=180s
+
+      - name: Verify deployment
+        run: |
+          kubectl get deployment devops-app -n "$K8S_NAMESPACE"
+          kubectl get pods -n "$K8S_NAMESPACE"
