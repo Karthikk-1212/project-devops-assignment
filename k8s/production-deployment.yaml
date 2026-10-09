@@ -1,0 +1,22 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devops-app
+  namespace: production
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: devops-app
+  template:
+    metadata:
+      labels:
+        app: devops-app
+    spec:
+      containers:
+        - name: devops-app
+          image: 008300324837.dkr.ecr.ap-south-1.amazonaws.com/project-devops-assignment:v1
+          ports:
+            - containerPort: 80
+          imagePullPolicy: Always

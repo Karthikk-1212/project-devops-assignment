@@ -1,5 +1,14 @@
+
 terraform {
   required_version = ">= 1.6.0"
+
+  backend "s3" {
+    bucket       = "project-devops-assignment-tfstate-2026-12345"
+    key          = "environments/dev/terraform.tfstate"
+    region       = "ap-south-1"
+    encrypt      = true
+    use_lockfile = true
+  }
 
   required_providers {
     aws = {
@@ -32,8 +41,7 @@ module "eks" {
   subnet_ids          = module.vpc.private_subnet_ids
   kubernetes_version  = var.kubernetes_version
   node_instance_types = var.node_instance_types
-
-  desired_size = var.desired_size
-  min_size     = var.min_size
-  max_size     = var.max_size
+  desired_size        = var.desired_size
+  min_size            = var.min_size
+  max_size            = var.max_size
 }

@@ -29,3 +29,13 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Terraform local state and backups
+*.tfstate
+*.tfstate.*
+*.before-s3-backend
+.terraform/
+
+# Python generated files
+__pycache__/
+*.py[cod]

@@ -1,0 +1,74 @@
+name: Deploy Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Previously tested immutable image tag (Git SHA)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+
+    concurrency:
+      group: production-deployment
+      cancel-in-progress: false
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig \
+            --name "${{ vars.EKS_CLUSTER_NAME }}" \
+            --region "${{ vars.AWS_REGION }}"
+
+      - name: Verify image exists and deploy
+        env:
+          TAG: ${{ inputs.image_tag }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: |
+          set -euo pipefail
+
+          ACCOUNT_ID=$(aws sts get-caller-identity \
+            --query Account --output text)
+
+          REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          IMAGE="${REGISTRY}/${REPOSITORY}:${TAG}"
+
+          aws ecr describe-images \
+            --repository-name "$REPOSITORY" \
+            --image-ids "imageTag=$TAG" \
+            --query 'imageDetails[0].imageTags' \
+            --output json
+
+          CONTAINER_NAME=$(kubectl get deployment devops-app \
+            -n production \
+            -o jsonpath='{.spec.template.spec.containers[0].name}')
+
+          test -n "$CONTAINER_NAME"
+
+          echo "Deploying $IMAGE to production"
+          echo "Container: $CONTAINER_NAME"
+
+          kubectl set image deployment/devops-app \
+            "$CONTAINER_NAME=$IMAGE" \
+            -n production
+
+          kubectl rollout status deployment/devops-app \
+            -n production --timeout=180s
+
+          kubectl get deployment devops-app -n production
+          kubectl get pods -n production
